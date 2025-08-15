@@ -9,6 +9,7 @@
 (define-constant ERR_WITHDRAWAL_FAILED (err u107))
 (define-constant ERR_INVALID_DURATION (err u108))
 (define-constant ERR_INVALID_START_PRICE (err u109))
+(define-constant ERR_RESERVE_NOT_MET (err u110))
 
 (define-data-var auction-counter uint u0)
 
@@ -17,6 +18,7 @@
     title: (string-ascii 100),
     description: (string-ascii 500),
     start-price: uint,
+    reserve-price: uint,
     current-price: uint,
     highest-bidder: (optional principal),
     start-block: uint,
@@ -59,20 +61,28 @@
             (> stacks-block-height (get end-block auction)))
         false))
 
+(define-read-only (is-reserve-met (auction-id uint))
+    (match (map-get? auctions auction-id)
+        auction (>= (get current-price auction) (get reserve-price auction))
+        false))
+
 (define-public (create-auction 
     (title (string-ascii 100))
     (description (string-ascii 500))
     (start-price uint)
+    (reserve-price uint)
     (duration uint))
     (let ((auction-id (+ (var-get auction-counter) u1))
           (end-block (+ stacks-block-height duration)))
         (asserts! (> start-price u0) ERR_INVALID_START_PRICE)
+        (asserts! (>= reserve-price start-price) ERR_INVALID_START_PRICE)
         (asserts! (> duration u0) ERR_INVALID_DURATION)
         (map-set auctions auction-id {
             creator: tx-sender,
             title: title,
             description: description,
             start-price: start-price,
+            reserve-price: reserve-price,
             current-price: start-price,
             highest-bidder: none,
             start-block: stacks-block-height,
@@ -119,9 +129,14 @@
         }))
         
         (match (get highest-bidder auction)
-            winner (let ((winning-amount (get current-price auction)))
-                (try! (as-contract (stx-transfer? winning-amount tx-sender (get creator auction))))
-                (map-delete auction-funds auction-id))
+            winner (if (is-reserve-met auction-id)
+                (let ((winning-amount (get current-price auction)))
+                    (try! (as-contract (stx-transfer? winning-amount tx-sender (get creator auction))))
+                    (map-delete auction-funds auction-id))
+                (let ((winning-amount (get current-price auction)))
+                    (map-set bidder-balances winner 
+                        (+ (get-bidder-balance winner) winning-amount))
+                    (map-delete auction-funds auction-id)))
             true)
         
         (ok true)))
@@ -145,9 +160,14 @@
         }))
         
         (match (get highest-bidder auction)
-            winner (let ((winning-amount (get current-price auction)))
-                (try! (as-contract (stx-transfer? winning-amount tx-sender (get creator auction))))
-                (map-delete auction-funds auction-id))
+            winner (if (is-reserve-met auction-id)
+                (let ((winning-amount (get current-price auction)))
+                    (try! (as-contract (stx-transfer? winning-amount tx-sender (get creator auction))))
+                    (map-delete auction-funds auction-id))
+                (let ((winning-amount (get current-price auction)))
+                    (map-set bidder-balances winner 
+                        (+ (get-bidder-balance winner) winning-amount))
+                    (map-delete auction-funds auction-id)))
             true)
         
         (ok true)))
@@ -159,6 +179,8 @@
             title: (get title auction),
             creator: (get creator auction),
             current-price: (get current-price auction),
+            reserve-price: (get reserve-price auction),
+            reserve-met: (is-reserve-met auction-id),
             highest-bidder: (get highest-bidder auction),
             blocks-remaining: (if (> (get end-block auction) stacks-block-height)
                 (- (get end-block auction) stacks-block-height)

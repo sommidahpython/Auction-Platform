@@ -6,10 +6,11 @@ A decentralized auction platform built on Stacks blockchain using Clarity smart 
 
 - 🎯 **Create Auctions**: Set up timed auctions with custom start prices
 - 💰 **Dynamic Bidding**: Real-time bid tracking with automatic price updates  
+- 🛡️ **Reserve Pricing**: Set minimum prices to protect seller interests
 - ⏰ **Time-based Endings**: Auctions automatically end after specified duration
 - 🔒 **Secure Funds**: Automatic escrow and withdrawal system
 - 📊 **Multi-auction Support**: Bid on multiple auctions simultaneously
-- 🛡️ **Owner Controls**: Emergency auction termination for creators
+- 🚨 **Owner Controls**: Emergency auction termination for creators
 
 ## 🚀 Quick Start
 
@@ -20,6 +21,7 @@ A decentralized auction platform built on Stacks blockchain using Clarity smart 
     "Vintage NFT Collection" 
     "Rare digital art from 2021" 
     u1000000  ;; 1 STX starting price
+    u2000000  ;; 2 STX reserve price (minimum to complete sale)
     u1440)    ;; 1440 blocks (~1 day)
 ```
 
@@ -50,19 +52,20 @@ A decentralized auction platform built on Stacks blockchain using Clarity smart 
 | Function | Description |
 |----------|-------------|
 | `get-auction(auction-id)` | Get auction details |
-| `get-auction-status(auction-id)` | Get current auction status |
+| `get-auction-status(auction-id)` | Get current auction status with reserve info |
 | `get-active-auctions()` | List all active auctions |
 | `get-my-auctions()` | Get auctions created by caller |
 | `get-bidder-balance(bidder)` | Check withdrawable balance |
 | `is-auction-active(auction-id)` | Check if auction is still running |
+| `is-reserve-met(auction-id)` | Check if reserve price has been reached |
 
 ### ✍️ Public Functions
 
 | Function | Description |
 |----------|-------------|
-| `create-auction(title, description, start-price, duration)` | Create new auction |
+| `create-auction(title, description, start-price, reserve-price, duration)` | Create new auction with reserve |
 | `place-bid(auction-id, bid-amount)` | Place bid on auction |
-| `end-auction(auction-id)` | End finished auction |
+| `end-auction(auction-id)` | End finished auction (pays seller if reserve met) |
 | `withdraw-funds()` | Withdraw available funds |
 | `emergency-end-auction(auction-id)` | Creator emergency stop |
 | `bid-on-multiple(auction-ids, bid-amounts)` | Batch bidding |
@@ -81,7 +84,8 @@ const createAuction = async () => {
     functionArgs: [
       stringAsciiCV("My Awesome Item"),
       stringAsciiCV("Description here"),
-      uintCV(1000000),  // 1 STX
+      uintCV(1000000),  // 1 STX start price
+      uintCV(1500000),  // 1.5 STX reserve price
       uintCV(1440)      // 1 day
     ]
   });
@@ -166,6 +170,7 @@ Auction Platform
 | `107` | Withdrawal failed |
 | `108` | Invalid duration |
 | `109` | Invalid start price |
+| `110` | Reserve price not met |
 
 ## 🤝 Contributing
 
