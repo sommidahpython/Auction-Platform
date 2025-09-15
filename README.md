@@ -7,6 +7,7 @@ A decentralized auction platform built on Stacks blockchain using Clarity smart 
 - 🎯 **Create Auctions**: Set up timed auctions with custom start prices
 - 💰 **Dynamic Bidding**: Real-time bid tracking with automatic price updates  
 - 🛡️ **Reserve Pricing**: Set minimum prices to protect seller interests
+- 🚫 **Anti-Sniping**: Automatic auction extensions prevent last-second bidding
 - ⏰ **Time-based Endings**: Auctions automatically end after specified duration
 - 🔒 **Secure Funds**: Automatic escrow and withdrawal system
 - 📊 **Multi-auction Support**: Bid on multiple auctions simultaneously
@@ -58,6 +59,8 @@ A decentralized auction platform built on Stacks blockchain using Clarity smart 
 | `get-bidder-balance(bidder)` | Check withdrawable balance |
 | `is-auction-active(auction-id)` | Check if auction is still running |
 | `is-reserve-met(auction-id)` | Check if reserve price has been reached |
+| `needs-extension(auction-id)` | Check if auction will extend on next bid |
+| `get-extension-info(auction-id)` | Get extension settings and status |
 
 ### ✍️ Public Functions
 
@@ -149,7 +152,8 @@ Auction Platform
 ├── 💰 Bidding System
 │   ├── bid tracking
 │   ├── balance management
-│   └── automatic refunds
+│   ├── automatic refunds
+│   └── anti-sniping extensions
 └── 🛡️ Security Features
     ├── authorization checks
     ├── state validation

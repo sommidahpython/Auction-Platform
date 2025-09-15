@@ -12,6 +12,8 @@
 (define-constant ERR_RESERVE_NOT_MET (err u110))
 
 (define-data-var auction-counter uint u0)
+(define-constant EXTENSION_THRESHOLD u10)
+(define-constant EXTENSION_BLOCKS u20)
 
 (define-map auctions uint {
     creator: principal,
@@ -66,6 +68,22 @@
         auction (>= (get current-price auction) (get reserve-price auction))
         false))
 
+(define-read-only (needs-extension (auction-id uint))
+    (match (map-get? auctions auction-id)
+        auction (let ((blocks-remaining (- (get end-block auction) stacks-block-height)))
+            (and 
+                (get active auction)
+                (<= blocks-remaining EXTENSION_THRESHOLD)
+                (> blocks-remaining u0)))
+        false))
+
+(define-read-only (get-extension-info (auction-id uint))
+    (ok {
+        extension-threshold: EXTENSION_THRESHOLD,
+        extension-blocks: EXTENSION_BLOCKS,
+        needs-extension: (needs-extension auction-id)
+    }))
+
 (define-public (create-auction 
     (title (string-ascii 100))
     (description (string-ascii 500))
@@ -109,14 +127,20 @@
                     (+ (get-bidder-balance previous-bidder) previous-bid)))
             true)
         
-        (map-set auctions auction-id (merge auction {
-            current-price: bid-amount,
-            highest-bidder: (some tx-sender)
-        }))
-        
-        (map-set bids {auction-id: auction-id, bidder: tx-sender} bid-amount)
-        (map-set auction-funds auction-id bid-amount)
-        (ok true)))
+        (let ((extended-auction (if (needs-extension auction-id)
+                (merge auction {
+                    current-price: bid-amount,
+                    highest-bidder: (some tx-sender),
+                    end-block: (+ (get end-block auction) EXTENSION_BLOCKS)
+                })
+                (merge auction {
+                    current-price: bid-amount,
+                    highest-bidder: (some tx-sender)
+                }))))
+            (map-set auctions auction-id extended-auction)
+            (map-set bids {auction-id: auction-id, bidder: tx-sender} bid-amount)
+            (map-set auction-funds auction-id bid-amount)
+            (ok true))))
 
 (define-public (end-auction (auction-id uint))
     (let ((auction (unwrap! (map-get? auctions auction-id) ERR_AUCTION_NOT_FOUND)))
@@ -185,6 +209,7 @@
             blocks-remaining: (if (> (get end-block auction) stacks-block-height)
                 (- (get end-block auction) stacks-block-height)
                 u0),
+            will-extend: (needs-extension auction-id),
             active: (is-auction-active auction-id),
             ended: (is-auction-ended auction-id)
         })
