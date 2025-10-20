@@ -10,6 +10,8 @@
 (define-constant ERR_INVALID_DURATION (err u108))
 (define-constant ERR_INVALID_START_PRICE (err u109))
 (define-constant ERR_RESERVE_NOT_MET (err u110))
+(define-constant ERR_ALREADY_WATCHING (err u111))
+(define-constant ERR_NOT_WATCHING (err u112))
 
 (define-data-var auction-counter uint u0)
 (define-constant EXTENSION_THRESHOLD u10)
@@ -32,6 +34,16 @@
 (define-map bids {auction-id: uint, bidder: principal} uint)
 (define-map bidder-balances principal uint)
 (define-map auction-funds uint uint)
+(define-map watchlist {watcher: principal, auction-id: uint} {
+    watched-at-block: uint,
+    last-price-notified: uint
+})
+(define-map auction-watchers uint uint)
+(define-map user-notifications {user: principal, auction-id: uint} {
+    notification-type: (string-ascii 20),
+    block-height: uint,
+    price: uint
+})
 
 (define-read-only (get-auction-counter)
     (var-get auction-counter))
@@ -83,6 +95,18 @@
         extension-blocks: EXTENSION_BLOCKS,
         needs-extension: (needs-extension auction-id)
     }))
+
+(define-read-only (is-watching (watcher principal) (auction-id uint))
+    (is-some (map-get? watchlist {watcher: watcher, auction-id: auction-id})))
+
+(define-read-only (get-watchlist-entry (watcher principal) (auction-id uint))
+    (map-get? watchlist {watcher: watcher, auction-id: auction-id}))
+
+(define-read-only (get-auction-watcher-count (auction-id uint))
+    (default-to u0 (map-get? auction-watchers auction-id)))
+
+(define-read-only (get-user-notification (user principal) (auction-id uint))
+    (map-get? user-notifications {user: user, auction-id: auction-id}))
 
 (define-public (create-auction 
     (title (string-ascii 100))
@@ -223,3 +247,55 @@
 
 (define-public (bid-on-multiple (auction-ids (list 10 uint)) (bid-amounts (list 10 uint)))
     (ok true))
+
+(define-public (watch-auction (auction-id uint))
+    (let ((auction (unwrap! (map-get? auctions auction-id) ERR_AUCTION_NOT_FOUND))
+          (current-price (get current-price auction))
+          (watcher-key {watcher: tx-sender, auction-id: auction-id}))
+        (asserts! (not (is-watching tx-sender auction-id)) ERR_ALREADY_WATCHING)
+        (map-set watchlist watcher-key {
+            watched-at-block: stacks-block-height,
+            last-price-notified: current-price
+        })
+        (map-set auction-watchers auction-id
+            (+ (get-auction-watcher-count auction-id) u1))
+        (ok true)))
+
+(define-public (unwatch-auction (auction-id uint))
+    (let ((watcher-key {watcher: tx-sender, auction-id: auction-id}))
+        (asserts! (is-watching tx-sender auction-id) ERR_NOT_WATCHING)
+        (map-delete watchlist watcher-key)
+        (map-set auction-watchers auction-id
+            (if (> (get-auction-watcher-count auction-id) u0)
+                (- (get-auction-watcher-count auction-id) u1)
+                u0))
+        (ok true)))
+
+(define-public (notify-price-change (auction-id uint) (new-price uint))
+    (let ((auction (unwrap! (map-get? auctions auction-id) ERR_AUCTION_NOT_FOUND))
+          (notification-key {user: tx-sender, auction-id: auction-id}))
+        (asserts! (is-watching tx-sender auction-id) ERR_NOT_WATCHING)
+        (asserts! (> new-price u0) ERR_BID_TOO_LOW)
+        (map-set user-notifications notification-key {
+            notification-type: "price-change",
+            block-height: stacks-block-height,
+            price: new-price
+        })
+        (ok true)))
+
+(define-public (notify-outbid (auction-id uint) (new-bidder principal) (new-price uint))
+    (let ((auction (unwrap! (map-get? auctions auction-id) ERR_AUCTION_NOT_FOUND))
+          (notification-key {user: tx-sender, auction-id: auction-id}))
+        (asserts! (is-watching tx-sender auction-id) ERR_NOT_WATCHING)
+        (asserts! (> new-price u0) ERR_BID_TOO_LOW)
+        (map-set user-notifications notification-key {
+            notification-type: "outbid",
+            block-height: stacks-block-height,
+            price: new-price
+        })
+        (ok true)))
+
+(define-public (clear-notification (auction-id uint))
+    (let ((notification-key {user: tx-sender, auction-id: auction-id}))
+        (map-delete user-notifications notification-key)
+        (ok true)))
