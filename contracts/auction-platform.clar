@@ -12,6 +12,8 @@
 (define-constant ERR_RESERVE_NOT_MET (err u110))
 (define-constant ERR_ALREADY_WATCHING (err u111))
 (define-constant ERR_NOT_WATCHING (err u112))
+(define-constant ERR_BUY_NOW_UNAVAILABLE (err u113))
+(define-constant ERR_INVALID_BUY_NOW (err u114))
 
 (define-data-var auction-counter uint u0)
 (define-constant EXTENSION_THRESHOLD u10)
@@ -28,7 +30,8 @@
     start-block: uint,
     end-block: uint,
     active: bool,
-    ended: bool
+    ended: bool,
+    buy-now-price: (optional uint)
 })
 
 (define-map bids {auction-id: uint, bidder: principal} uint)
@@ -113,12 +116,16 @@
     (description (string-ascii 500))
     (start-price uint)
     (reserve-price uint)
-    (duration uint))
+    (duration uint)
+    (buy-now-price (optional uint)))
     (let ((auction-id (+ (var-get auction-counter) u1))
           (end-block (+ stacks-block-height duration)))
         (asserts! (> start-price u0) ERR_INVALID_START_PRICE)
         (asserts! (>= reserve-price start-price) ERR_INVALID_START_PRICE)
         (asserts! (> duration u0) ERR_INVALID_DURATION)
+        (match buy-now-price bn
+            (asserts! (>= bn reserve-price) ERR_INVALID_BUY_NOW)
+            true)
         (map-set auctions auction-id {
             creator: tx-sender,
             title: title,
@@ -130,7 +137,8 @@
             start-block: stacks-block-height,
             end-block: end-block,
             active: true,
-            ended: false
+            ended: false,
+            buy-now-price: buy-now-price
         })
         (var-set auction-counter auction-id)
         (ok auction-id)))
@@ -218,6 +226,27 @@
                     (map-delete auction-funds auction-id)))
             true)
         
+        (ok true)))
+
+(define-public (buy-now (auction-id uint) (amount uint))
+    (let ((auction (unwrap! (map-get? auctions auction-id) ERR_AUCTION_NOT_FOUND))
+          (bn (unwrap! (get buy-now-price auction) ERR_BUY_NOW_UNAVAILABLE)))
+        (asserts! (is-auction-active auction-id) ERR_AUCTION_ENDED)
+        (asserts! (is-eq amount bn) ERR_INVALID_BUY_NOW)
+        (try! (stx-transfer? amount tx-sender (get creator auction)))
+        (match (get highest-bidder auction)
+            previous-bidder (let ((previous-bid (get current-price auction)))
+                (map-set bidder-balances previous-bidder 
+                    (+ (get-bidder-balance previous-bidder) previous-bid)))
+            true)
+        (map-set auctions auction-id (merge auction {
+            current-price: amount,
+            highest-bidder: (some tx-sender),
+            active: false,
+            ended: true,
+            end-block: stacks-block-height
+        }))
+        (map-delete auction-funds auction-id)
         (ok true)))
 
 (define-read-only (get-auction-status (auction-id uint))
