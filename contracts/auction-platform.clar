@@ -14,6 +14,7 @@
 (define-constant ERR_NOT_WATCHING (err u112))
 (define-constant ERR_BUY_NOW_UNAVAILABLE (err u113))
 (define-constant ERR_INVALID_BUY_NOW (err u114))
+(define-constant ERR_METADATA_NOT_FOUND (err u115))
 
 (define-data-var auction-counter uint u0)
 (define-constant EXTENSION_THRESHOLD u10)
@@ -328,3 +329,41 @@
     (let ((notification-key {user: tx-sender, auction-id: auction-id}))
         (map-delete user-notifications notification-key)
         (ok true)))
+
+(define-map auction-metadata {auction-id: uint, key: (string-ascii 32)} (string-ascii 200))
+(define-map metadata-count uint uint)
+
+(define-read-only (get-metadata (auction-id uint) (key (string-ascii 32)))
+    (map-get? auction-metadata {auction-id: auction-id, key: key}))
+
+(define-read-only (get-metadata-count (auction-id uint))
+    (default-to u0 (map-get? metadata-count auction-id)))
+
+(define-public (set-metadata (auction-id uint) (key (string-ascii 32)) (value (string-ascii 200)))
+    (let (
+        (auction (unwrap! (map-get? auctions auction-id) ERR_AUCTION_NOT_FOUND))
+        (existing (map-get? auction-metadata {auction-id: auction-id, key: key}))
+        (count (default-to u0 (map-get? metadata-count auction-id)))
+    )
+        (asserts! (is-eq tx-sender (get creator auction)) ERR_NOT_AUTHORIZED)
+        (map-set auction-metadata {auction-id: auction-id, key: key} value)
+        (if (is-some existing)
+            (ok true)
+            (begin
+                (map-set metadata-count auction-id (+ count u1))
+                (ok true)))))
+
+(define-public (delete-metadata (auction-id uint) (key (string-ascii 32)))
+    (let (
+        (auction (unwrap! (map-get? auctions auction-id) ERR_AUCTION_NOT_FOUND))
+        (existing (map-get? auction-metadata {auction-id: auction-id, key: key}))
+        (count (default-to u0 (map-get? metadata-count auction-id)))
+    )
+        (asserts! (is-eq tx-sender (get creator auction)) ERR_NOT_AUTHORIZED)
+        (asserts! (is-some existing) ERR_METADATA_NOT_FOUND)
+        (map-delete auction-metadata {auction-id: auction-id, key: key})
+        (if (> count u0)
+            (begin
+                (map-set metadata-count auction-id (- count u1))
+                (ok true))
+            (ok true))))
